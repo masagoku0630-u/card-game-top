@@ -1,0 +1,36 @@
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'C:/Users/masag/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),http=require('http');
+const image='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="150"><rect width="100" height="150" fill="orange"/></svg>';
+const cards=Array.from({length:10},(_,i)=>({cardId:'DM25-RP1/'+String(i).padStart(3,'0'),name:'テスト'+i,cost:'0',power:'6000',civilization:[],rarity:'R',cardTypes:['クリーチャー'],image,effect:'ブロッカー'}));cards.push({...cards[0],cardId:'DM25-RP1/100',rarity:'SR'});
+const deck={game:'DM',id:'test',name:'既存デッキ',format:'advance',civilizations:[],updatedAt:'2026-11-20T00:00:00Z',main:Object.fromEntries(cards.slice(0,10).map(c=>[c.cardId,4])),hyper:{},gr:{}};
+(async()=>{const server=http.createServer((q,r)=>{try{const p=path.join(process.cwd(),decodeURIComponent(q.url.split('?')[0]));r.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.json')?'application/json':'text/html');r.end(fs.readFileSync(p));}catch{r.statusCode=404;r.end();}}).listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));const browser=await chromium.launch({channel:'msedge',headless:true});try{const c=await browser.newContext({acceptDownloads:true}),errors=[];c.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));await c.route('**/DM-cards_data.json',r=>r.fulfill({json:cards}));await c.route('**/DM-decks_data.json',r=>r.fulfill({json:[deck]}));const base='http://127.0.0.1:'+server.address().port+'/'+encodeURI('デュエル・マスターズ/');
+await c.addInitScript(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key==='duelmasters.registeredRecipes.v1')throw new DOMException('Storage full','QuotaExceededError');return original.call(this,key,value);};});
+const home=await c.newPage();
+for(const [game,file] of [['デュエル・マスターズ','DM-top.html'],['ヴァンガード','VG-top.html']]){
+ await home.goto('http://127.0.0.1:'+server.address().port+'/'+game+'/'+file);
+ await home.waitForFunction(()=>document.getElementById('hero-date')?.textContent.includes('発売'));
+ assert.equal(await home.locator('.tool-card').count(),4);
+ assert.ok(await home.locator('.release-card').count()>0);
+}
+await home.close();
+const goods=await c.newPage();
+await goods.setViewportSize({width:390,height:844});
+await goods.goto(base+encodeURI('DM商品別フォルダ/DM-goods-top.html'));
+const productGrid=goods.locator('#goodsList');
+assert.equal(await productGrid.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length),2);
+assert.ok(await goods.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+await goods.close();
+const top=await c.newPage();await top.goto(base+encodeURI('DMデッキ作成/DM-Deck-top.html'));await top.locator('.saved-deck').first().click();await top.locator('.dm-deck-preview').waitFor().catch(async e=>{throw new Error(e.message+' STATUS: '+await top.locator('#deckJsonStatus').textContent()+' ERRORS: '+errors.join(';'));});assert.equal(await top.locator('.dm-preview-grid button').count(),10);
+const menu=await c.newPage();await menu.goto(base+encodeURI('DMデッキ作成/DM-Deck-menu.html?deck=test&recipeRegister=1'));await menu.waitForFunction(()=>!document.getElementById('saveDeck').disabled);await menu.locator('#packFilter').selectOption('DM25-RP1');
+await menu.locator('#keyword').fill('ブロッカー');
+await menu.getByRole('checkbox',{name:'カード名のみ参照'}).check();
+assert.equal(await menu.locator('#cardList .card').count(),0);
+await menu.getByRole('button',{name:'キーワードをリセット'}).click();
+assert.equal(await menu.locator('#packFilter').inputValue(),'DM25-RP1');
+assert.ok(await menu.locator('#cardList .card').count()>0);
+await menu.locator('#recipeCharacter').fill('キャラ');await menu.locator('#deckName').fill('再現1');await menu.locator('#cardList .card').first().click();assert.ok(await menu.locator('#dm-related-cards').count());await menu.evaluate(()=>document.getElementById('cardModal').style.display='none');const download=menu.waitForEvent('download');await menu.locator('#saveDeck').click();const file=await download;const recipeData=JSON.parse(fs.readFileSync(await file.path(),'utf8'));assert.equal(recipeData.recipes.length,1);assert.equal(recipeData.recipes[0].main.length,10);await menu.waitForSelector('.deck-save-complete');
+await menu.goto(base+encodeURI('DMデッキ作成/DM-Deck-menu.html?deck=test&recipeRegister=1'));await menu.waitForFunction(()=>!document.getElementById('saveDeck').disabled);await menu.locator('#recipeCharacter').fill('キャラ2');await menu.locator('#deckName').fill('再現2');const download2=menu.waitForEvent('download');await menu.locator('#saveDeck').click();assert.equal(JSON.parse(fs.readFileSync(await (await download2).path(),'utf8')).recipes.length,2);
+const fight=await c.newPage();await fight.goto(base+encodeURI('DMファイト/DM-fight.html'));await fight.waitForFunction(()=>!document.getElementById('start').disabled&&document.getElementById('player').options.length>0);await fight.locator('#auto').selectOption('no');await fight.locator('#start').click();await fight.locator('.dm-story').waitFor();assert.equal(await fight.locator('#game').isVisible(),false);await fight.keyboard.press('Enter');await fight.locator('#game').waitFor();await fight.waitForTimeout(1500);await fight.locator('#next').click();await fight.waitForTimeout(1500);assert.ok((await fight.locator('#phase').textContent()).includes('メイン'));await fight.setViewportSize({width:390,height:844});assert.ok(await fight.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+const editor=await c.newPage();await editor.goto(base+encodeURI('DMファイト/DM-mission-editor.html'));await editor.waitForSelector('.placement');await editor.locator('#title').fill('ミッション1');const missionDownload=editor.waitForEvent('download');await editor.locator('#save').click();const missionData=JSON.parse(fs.readFileSync(await (await missionDownload).path(),'utf8'));assert.equal(missionData.missions[0].id,'01');assert.equal(missionData.missions[0].layout[0].reduce((n,r)=>n+r.count,0),40);await editor.locator('#preview').click();await editor.waitForURL('**/DM-fight.html?mission=01');await editor.waitForFunction(()=>document.getElementById('status').textContent.includes('ミッション 01'));
+const registration=await c.newPage();await registration.goto(base+encodeURI('DMカードリスト/register.html'));await registration.waitForSelector('#nameB',{state:'attached'});await registration.evaluate(()=>{const b=document.getElementById('nameB');b.value='カタカナ';b.dispatchEvent(new Event('input',{bubbles:true}));});assert.equal(await registration.locator('#furiganaB').inputValue(),'カタカナ');assert.ok(await registration.getByText('カード画像から選ぶ',{exact:true}).count());
+assert.deepEqual(errors,[]);console.log('PASS: deck preview, related cards, recipe preservation/download, intro before board, phase transition, mobile width, no page errors');}finally{await browser.close();server.close();}})().catch(e=>{console.error(e);process.exitCode=1});

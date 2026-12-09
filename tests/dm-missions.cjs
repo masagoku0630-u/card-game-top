@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+global.DMFight=require('../デュエル・マスターズ/DMファイト/DM-fight-engine.js');
+global.localStorage={getItem:()=>null,setItem:()=>{}};
+const missions=require('../デュエル・マスターズ/DMファイト/DM-missions.js');
+const decks=[0,1].map(()=>({main:{a:10},hyper:{},gr:{}}));
+const state={players:[{},{}]};
+const layout=[0,1].map(()=>[{id:'a',count:9,zone:'deck',face:'A',tapped:false,faceDown:true},{id:'a',count:1,zone:'battle',face:'A',tapped:true,faceDown:false}]);
+missions.configure(state,decks,layout);
+assert.equal(state.players[0].deck.length,9);assert.equal(state.players[1].battle[0].tapped,true);
+assert.equal(new Set(state.players.flatMap(p=>Object.values(p).flat().map(c=>c.uid))).size,20);
+const before=structuredClone(state);const invalid=structuredClone(layout);invalid[1][0].count=10;
+assert.throws(()=>missions.configure(state,decks,invalid),/登録枚数/);assert.deepEqual(state,before);
+console.log('PASS: DM mission exact allocation, state flags, distinct UIDs, atomic rejection');

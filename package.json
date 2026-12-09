@@ -1,0 +1,8 @@
+{
+  "name": "card-database-site",
+  "private": true,
+  "scripts": {
+    "preview": "node tools/preview.cjs",
+    "test": "node tests/dm-fight.cjs && node tests/dm-common-learning.cjs && node tests/dm-missions.cjs"
+  }
+}

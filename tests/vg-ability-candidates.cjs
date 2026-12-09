@@ -1,0 +1,10 @@
+const assert=require('node:assert/strict'),v=require('../ヴァンガード/VGミッションファイト/ability-vocabulary.js');
+const text='【自】【(V)】:このユニットにライドされた時、グレード3以上なら、そのターン中、このユニットのクリティカル+1。リアガードを1枚選び、スタンドする。カウンターブラスト①。「未知ドラゴン」を含むグレード3以上を1枚選び、コールする。';
+assert.deepEqual(v.candidates(text),[]);
+assert.ok(v.candidates('新バインドする。').some(r=>r.term==='新バインド'));
+assert.equal(v.candidates('新バインドする。',[{term:'新バインド',meaning:'説明',canonical:'バインド'}]).length,0);
+v.setKnownTerms([{name:'新バインド',aliases:['別バインド']}]);assert.equal(v.candidates('新バインドする。別バインドする。').length,0);
+assert.deepEqual(v.candidates('【永】【(V)】:あなたのターン中、パワー+10000。'),[]);
+assert.equal(v.candidates('未知スキル。未知スキル。').length,1);
+assert.ok(v.candidates('【新能力】を得る。').some(r=>r.term==='新能力'));
+console.log('PASS: basic terms/grammar suppressed; saved and legacy aliases suppressed; unknown terms retained and deduplicated');

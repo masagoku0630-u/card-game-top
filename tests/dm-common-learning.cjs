@@ -1,0 +1,11 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const root='デュエル・マスターズ/DMファイト/';
+const storage=new Map();const ctx=vm.createContext({console,structuredClone,crypto:require('node:crypto').webcrypto,localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)}});
+for(const file of ['DM-learning.js','DM-fight-engine.js'])vm.runInContext(fs.readFileSync(root+file,'utf8'),ctx);
+const L=vm.runInContext('DMLearning',ctx),F=vm.runInContext('DMFight',ctx);
+const cards=new Map([['a',{name:'A',cost:0,power:6000,cardTypes:['クリーチャー'],civilization:[],effect:'ブロッカー'}],['b',{name:'B',cost:1,power:3000,cardTypes:['クリーチャー'],civilization:[],effect:''}]]);
+(async()=>{const d={main:{a:20,b:20},hyper:{},gr:{}};const f=F.start([d,d],cards);const card=f.state.players[0].hand[0];assert.equal(f.charge(card.uid),true);assert.equal(f.state.learning[0].actor,0);assert.equal(f.state.learning[0].key,card.id);const previous=f.state.learning.length;assert.equal(f.charge(card.uid),false);assert.equal(f.state.learning.length,previous);
+const choices=[{key:'a',value:'a',prior:.6},{key:'b',value:'b',prior:.1}];assert.equal(L.pick(f.state,1,'attack',choices,()=>1),'a');
+for(let i=0;i<25;i++){const mirror=structuredClone(f.state);mirror.players.reverse();mirror.learning=[];mirror.id='training'+i;L.record(mirror,0,'attack','b');mirror.winner=0;await L.complete(mirror);}assert.equal(L.pick(f.state,1,'attack',choices,()=>1),'b');const data=L.exportData();assert.equal(data.records.length,25);await L.importData(data);assert.equal(L.stats().matches,25);await assert.rejects(L.importData({game:'VG',version:1,records:[]}));
+const incomplete=structuredClone(f.state);await L.complete(incomplete);assert.equal(L.stats().matches,25);assert.ok(storage.has('duelmasters.fightLearning.v1'));assert.equal(storage.has('vanguard.fightLearning.v1'),false);
+console.log('PASS: DM valid decisions only, both actor outcomes, learned NPC choice, JSON deduplication, VG isolation, unfinished exclusion');})().catch(e=>{console.error(e);process.exitCode=1});
