@@ -44,7 +44,7 @@ h1 {
   transition: transform 0.2s;
 }
 
-.image-link:hover {
+.image-link[href]:hover {
   transform: scale(1.03);
   /* カーソルを乗せたときに少し拡大する演出 */
 }
@@ -56,6 +56,36 @@ h1 {
   height: 100%;
   display: block;
   object-fit: contain;
+}
+
+.coming-soon {
+  pointer-events: none;
+  user-select: none;
+}
+
+.coming-soon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.coming-soon-stamp {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  padding: 0.3em 0.5em;
+  border: 0.16em solid currentColor;
+  color: #bf2026;
+  background: rgba(255, 255, 255, 0.9);
+  font-size: clamp(1rem, 4.8vw, 1.875rem);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  transform: translate(-50%, -50%) rotate(-15deg);
 }
 
 #yugioh-link img {
