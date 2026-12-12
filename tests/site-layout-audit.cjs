@@ -5,12 +5,12 @@ const { once } = require('node:events');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE
   || 'C:/Users/masag/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 
-const root = process.cwd();
-const vg = 'ヴァンガード/';
-const dm = 'デュエル・マスターズ/';
+const root = path.resolve(__dirname, '../..');
+const vg = 'VG/';
+const dm = 'DM/';
 const cases = [
-  ['共通入口', 'top.html'],
-  ['VGホーム', vg+'VG-top.html'],
+  ['共通入口', 'card game top/index.html'],
+  ['VGホーム', vg+'index.html'],
   ['VG商品一覧', vg+'VG商品別フォルダ/VG-goods-top.html'],
   ['VGカードリスト', vg+'VGカードリスト/VG-list.html'],
   ['VGルール紹介', vg+'VG-rule.html'],
@@ -18,7 +18,7 @@ const cases = [
   ['VGデッキ編集', vg+'VGデッキ作成/VG-Deck-menu.html?nation=ケテルサンクチュアリ'],
   ['VG商品情報登録', vg+'VG商品別フォルダ/VG-product-register.html'],
   ['VG管理トップ', vg+'VG-admin.html'],
-  ['DMホーム', dm+'DM-top.html'],
+  ['DMホーム', dm+'index.html'],
   ['DM商品一覧', dm+'DM商品別フォルダ/DM-goods-top.html'],
   ['DMカードリスト', dm+'DMカードリスト/DM-list.html'],
   ['DMルール紹介', dm+'DM-rule.html'],
