@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { productFolder, manifest, createProductImageIndex } = require('./vg-card-images.cjs');
 const root = path.resolve(__dirname, '..');
-const vanguardProducts = path.join(root, 'ヴァンガード', productFolder);
+const projects = ['VG', 'DM', 'WS', 'YGO', 'PKM'];
+const vanguardProducts = path.resolve(root, '..', 'VG', productFolder);
 const previewPort = 4174;
 const portfolioPort = 4173;
 const portfolioServerPath = path.resolve(root, '..', 'まなりん', 'ポートフォリオサイト', 'serve.cjs');
@@ -13,19 +14,26 @@ const preview = http.createServer((req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     const pathname = decodeURIComponent(url.pathname);
-    if (pathname === '/ヴァンガード/' + productFolder + '/' + manifest && url.searchParams.has('name')) {
+    const segments = pathname.split('/').slice(1);
+    if (segments.some(segment => segment.startsWith('.') || /[\\:\x00]/.test(segment))) {
+      res.writeHead(403).end();
+      return;
+    }
+    if (pathname === '/VG/' + productFolder + '/' + manifest && url.searchParams.has('name')) {
       createProductImageIndex(vanguardProducts, url.searchParams.get('name')).then(index => {
         res.writeHead(200, {'Content-Type': types['.json'], 'Cache-Control': 'no-store'});
         res.end(JSON.stringify(index));
       }).catch(() => res.writeHead(503).end());
       return;
     }
-    file = path.resolve(root, '.' + pathname);
-    if (file === root) file = path.join(root, 'top.html');
-    else if (pathname.endsWith('/')) file = path.join(file, 'index.html');
+    const project = projects.includes(segments[0]) ? segments.shift() : null;
+    const directory = project ? path.resolve(root, '..', project) : root;
+    if (!project && pathname === '/top.html') segments[0] = 'index.html';
+    file = path.resolve(directory, ...segments);
+    if (file === directory || pathname.endsWith('/')) file = path.join(file, 'index.html');
+    if (!file.startsWith(directory + path.sep)) { res.writeHead(403).end(); return; }
   }
   catch { res.writeHead(400).end(); return; }
-  if (!file.startsWith(root + path.sep)) { res.writeHead(403).end(); return; }
   fs.stat(file, (error, stat) => {
     if (error || !stat.isFile()) { res.writeHead(404).end(); return; }
     let start = 0, end = stat.size - 1, status = 200;
@@ -57,5 +65,8 @@ async function startPortfolio() {
 
 preview.listen(previewPort, '127.0.0.1', () => {
   console.log(`通常版: http://127.0.0.1:${previewPort}/top.html`);
+  for (const project of projects) {
+    console.log(`${project} 登録・開発: http://127.0.0.1:${previewPort}/${project}/${encodeURIComponent('登録・開発')}/index.html`);
+  }
   startPortfolio().catch(error => console.error('ポートフォリオの起動に失敗しました。', error.message));
 });
