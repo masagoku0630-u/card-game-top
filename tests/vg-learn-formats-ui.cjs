@@ -6,7 +6,7 @@ const { once } = require('node:events');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE
   || 'C:/Users/masag/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 
-const root = path.resolve('.');
+const root = path.resolve(__dirname,'../..');
 const mimeTypes = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
 const image = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="90"><rect width="60" height="90" fill="orange"/></svg>');
 const cards = [0, 1, 3].map(grade => ({
@@ -59,7 +59,7 @@ function recipe(key, regulation) {
     } }));
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    const rule = 'http://127.0.0.1:' + server.address().port + '/' + encodeURI('ヴァンガード/VG-rule.html');
+    const rule = 'http://127.0.0.1:' + server.address().port + '/' + encodeURI('VG/VG-rule.html');
     await page.goto(rule);
     assert.equal(await page.locator('.game-formats a').count(), 3);
     await page.locator('.game-formats').getByRole('link', { name: 'Vスタンダード' }).click();
@@ -68,7 +68,7 @@ function recipe(key, regulation) {
     await page.locator('#learn-setup').getByRole('link', { name: 'ルール紹介に戻る' }).click();
     assert.equal(new URL(page.url()).hash, '#game-title');
 
-    const admin = new URL('VG-admin.html', rule).href;
+    const admin = new URL('登録・開発/index.html', rule).href;
     await page.goto(admin);
     await page.getByRole('link', { name: /ゲームで覚える用デッキ登録/ }).click();
     const hub = page.url();

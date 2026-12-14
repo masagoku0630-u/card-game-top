@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('fs');
-const r=require('../ヴァンガード/VGデッキ作成/VG-Deck-rules.js');
-const registered=[...fs.readFileSync('ヴァンガード/VGカードリスト/register.html','utf8').matchAll(/class="clan-button"\s+data-value="([^"]+)"/g)].map(m=>m[1]).filter(c=>c!=='なし');
+const r=require('../../VG/VGデッキ作成/VG-Deck-rules.js');
+const registered=[...fs.readFileSync(require('node:path').resolve(__dirname,'../../VG/登録・開発/register.html'),'utf8').matchAll(/class="clan-button"\s+data-value="([^"]+)"/g)].map(m=>m[1]).filter(c=>c!=='なし');
 assert.deepEqual(r.clans,registered);
 const d={nation:'ケテルサンクチュアリ',ride:{},main:{},g:{}};
 assert.equal(r.regulation(d),'Dスタンダード');assert.equal(r.slots(d,new Map()).length,5);

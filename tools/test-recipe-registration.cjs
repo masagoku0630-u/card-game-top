@@ -1,11 +1,11 @@
 const fs=require('fs'),path=require('path'),http=require('http'),assert=require('assert/strict');
 const {chromium}=require(path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
-const root=path.resolve(__dirname,'..');
+const root=path.resolve(__dirname,'../..');
 const server=http.createServer((req,res)=>{const file=path.resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://localhost').pathname));if(!file.startsWith(root+path.sep)){res.writeHead(403).end();return;}fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end();return;}res.setHeader('Content-Type',({'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json'})[path.extname(file)]||'application/octet-stream');res.end(data);});});
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({channel:'msedge',headless:true});try{
 const ctx=await browser.newContext({acceptDownloads:true,viewport:{width:390,height:844}}),page=await ctx.newPage(),errors=[];
 page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>r.request().url().startsWith('http://127.0.0.1:')?r.continue():r.abort());
-const base=`http://127.0.0.1:${server.address().port}/`+encodeURI('ヴァンガード/VGデッキ作成/');
+const base=`http://127.0.0.1:${server.address().port}/`+encodeURI('VG/VGデッキ作成/');
 
 async function select(id) {
  await page.locator('#recipeExisting option[value="'+id+'"]').waitFor({state:'attached'});
@@ -23,7 +23,7 @@ async function save() {
  assert.equal(await page.locator('#cardList').textContent(),'');
  return data.recipes;
 }
-await page.goto(base+'VG-Recipe-register.html');
+await page.goto(new URL('../登録・開発/VG-Recipe-register.html', base).href);
 await select('akina-001');
 assert.equal(await page.locator('#recipeEdit').count(),0);
 await page.locator('[data-zone="main"]').click();

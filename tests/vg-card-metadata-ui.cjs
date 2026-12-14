@@ -6,7 +6,7 @@ const { once } = require('node:events');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE
   || 'C:/Users/masag/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 
-const root = path.resolve('.');
+const root = path.resolve(__dirname,'../..');
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=';
 const existing = {
   cardId: 'V-TEST/001', name: '既存カード', furigana: 'キゾンカード', grade: '3', cardType: 'ノーマルユニット',
@@ -41,9 +41,8 @@ const noClan = { ...existing, cardId: 'D-TEST/002', name: '国家のみ', nation
     const alerts = [], errors = [];
     page.on('dialog', dialog => { alerts.push(dialog.message()); void dialog.accept(); });
     page.on('pageerror', error => errors.push(error.message));
-    const url = 'http://127.0.0.1:' + server.address().port + '/ヴァンガード/VGカードリスト/';
-    await page.goto(url + 'register.html');
-    await page.waitForURL(url => decodeURIComponent(url.pathname).endsWith('/登録・開発/register.html'));
+    const url = 'http://127.0.0.1:' + server.address().port + '/VG/VGカードリスト/';
+    await page.goto(new URL('../登録・開発/register.html', url).href);
     const persona = page.getByRole('button', { name:'ペルソナライドアイコンあり' });
     const pressed = () => persona.getAttribute('aria-pressed');
     await page.locator('#cardId').fill('DZ-TEST/009');

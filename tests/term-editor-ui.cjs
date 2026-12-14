@@ -1,7 +1,7 @@
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'C:/Users/masag/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const fs=require('fs'),path=require('path'),http=require('http'),assert=require('node:assert/strict');
-(async()=>{const server=http.createServer((q,r)=>{try{const p=path.join(process.cwd(),decodeURIComponent(q.url.split('?')[0]));r.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.json')?'application/json':'text/html');r.end(fs.readFileSync(p));}catch{r.statusCode=404;r.end();}}).listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));const browser=await chromium.launch({channel:'msedge',headless:true});try{
-for(const [folder,prefix,preset] of [['ヴァンガード/VGミッションファイト','VG','カウンターブラスト'],['デュエル・マスターズ/DMファイト','DM','ドロー']]){
+(async()=>{const server=http.createServer((q,r)=>{try{const p=path.join(__dirname,'../..',decodeURIComponent(q.url.split('?')[0]));r.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':p.endsWith('.css')?'text/css':p.endsWith('.json')?'application/json':'text/html');r.end(fs.readFileSync(p));}catch{r.statusCode=404;r.end();}}).listen(0,'127.0.0.1');await new Promise(r=>server.on('listening',r));const browser=await chromium.launch({channel:'msedge',headless:true});try{
+for(const [folder,prefix,preset] of [['VG/登録・開発','VG','カウンターブラスト'],['DM/登録・開発','DM','ドロー']]){
  const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port+'/'+encodeURI(folder+'/'+prefix+'-Term-register.html'));
  if(prefix==='VG')await page.locator('#legacy-term-editor > summary').click();
  await page.getByRole('button',{name:preset,exact:true}).click();assert.equal(await page.locator('#name').inputValue(),preset);assert.equal(await page.locator('#amount').isVisible(),false);

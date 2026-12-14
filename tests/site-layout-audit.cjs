@@ -16,15 +16,15 @@ const cases = [
   ['VGルール紹介', vg+'VG-rule.html'],
   ['VGデッキ作成トップ', vg+'VGデッキ作成/VG-Deck-top.html'],
   ['VGデッキ編集', vg+'VGデッキ作成/VG-Deck-menu.html?nation=ケテルサンクチュアリ'],
-  ['VG商品情報登録', vg+'VG商品別フォルダ/VG-product-register.html'],
-  ['VG管理トップ', vg+'VG-admin.html'],
+  ['VG商品情報登録', vg+'登録・開発/VG-product-register.html'],
+  ['VG管理トップ', vg+'登録・開発/index.html'],
   ['DMホーム', dm+'index.html'],
   ['DM商品一覧', dm+'DM商品別フォルダ/DM-goods-top.html'],
   ['DMカードリスト', dm+'DMカードリスト/DM-list.html'],
   ['DMルール紹介', dm+'DM-rule.html'],
   ['DMデッキ作成トップ', dm+'DMデッキ作成/DM-Deck-top.html'],
   ['DMデッキ編集', dm+'DMデッキ作成/DM-Deck-menu.html?format=original'],
-  ['DM管理トップ', dm+'DM-admin.html']
+  ['DM管理トップ', dm+'登録・開発/index.html']
 ];
 const mime = { '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.json':'application/json',
   '.svg':'image/svg+xml', '.webp':'image/webp', '.png':'image/png', '.jpg':'image/jpeg' };

@@ -4,7 +4,7 @@ const path = require('node:path');
 const http = require('node:http');
 const assert = require('node:assert/strict');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../..');
 const server = http.createServer((req, res) => {
   const file = path.join(root, decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
   try {
@@ -28,8 +28,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
       else await dialog.accept();
     });
     const base = 'http://127.0.0.1:' + server.address().port;
-    const dm = '/デュエル・マスターズ/DMカードリスト/register.html';
-    const vg = '/ヴァンガード/VGカードリスト/register.html';
+    const dm = '/DM/登録・開発/register.html';
+    const vg = '/VG/登録・開発/register.html';
     await page.goto(base + dm);
     const cards = () => page.evaluate(() => getAllCards());
     async function fill(id, civilization = '火', form = '通常') {
@@ -126,7 +126,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     assert.equal(await page.evaluate(() => window.exportName), 'DM-cards_data.json');
     assert.equal(await page.evaluate(() => JSON.parse(window.exported).length), 5);
     console.log('PASS JSON merge, format validation, game isolation, extra-field preservation and DM export');
-    await page.goto(base + '/デュエル・マスターズ/DMカードリスト/DM-list.html');
+    await page.goto(base + '/DM/DMカードリスト/DM-list.html');
     await page.waitForSelector('#cardList img');
     assert.equal(await page.locator('#cardList .card-furigana').count(), 0);
     await page.locator('#cardList img').first().click();
