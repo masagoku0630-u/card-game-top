@@ -3,18 +3,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '../..');
+const { normalizeOrderSubtype } = require('../../VG/VGカードリスト/card-metadata.js');
 const kept = {cardId: 'kept', name: '既存', value: 1};
 const edited = {cardId: 'edited', name: '編集中', value: 1};
 const updates = [{...edited, value: 2}, {cardId: 'added', name: '追加', value: 3}];
 
-function environment(game, target, files, scenario) {
+function environment(game, target, files, scenario, storedFolders = new Map()) {
   const events = [];
   const filename = target.split('/').at(-1);
   const missing = () => Object.assign(Error('missing'), {name: 'NotFoundError'});
+  let staleRead = scenario === 'stale snapshot';
+  let staleWrite = scenario === 'stale snapshot';
 
   function directory(prefix) {
     return {
-      name: game,
+      name: prefix.split('/').filter(Boolean).at(-1) || game,
       async queryPermission() { return 'granted'; },
       async getDirectoryHandle(name) {
         const nested = prefix + name + '/';
@@ -28,11 +31,17 @@ function environment(game, target, files, scenario) {
         return {
           async getFile() {
             const text = files.get(key);
-            return {name, text: async () => text, size: text.length, lastModified: 0};
+            return {name, async text() {
+              if (staleRead) {
+                staleRead = false;
+                throw new DOMException('Stale snapshot', 'InvalidStateError');
+              }
+              return text;
+            }, size: text.length, lastModified: 0};
           },
           async createWritable(options) {
             assert.equal(options.mode, 'exclusive');
-            assert.equal(name, filename);
+            if (scenario !== 'workspace success') assert.equal(name, filename);
             events.push('open');
             let stage;
             return {
@@ -42,6 +51,11 @@ function environment(game, target, files, scenario) {
               },
               async close() {
                 if (scenario === 'close failure') throw Error('close failed');
+                if (staleWrite) {
+                  staleWrite = false;
+                  files.set(key, '["existing","other editor"]');
+                  throw new DOMException('Stale snapshot', 'InvalidStateError');
+                }
                 events.push('commit');
                 files.set(key, stage);
               },
@@ -60,11 +74,14 @@ function environment(game, target, files, scenario) {
     },
     navigator: {},
     URL,
+    DOMException,
+    setTimeout,
     console: {error() {}},
-    VGCardMetadata: {normalize: value => value},
+    VGCardMetadata: {normalize: value => value, normalizeOrderSubtype},
     normalizeEffectCard: value => value
   });
   context.window = context;
+  context.storedFolders = storedFolders;
   context.showDirectoryPicker = async () => {
     events.push('pick');
     if (scenario === 'cancel') throw Object.assign(Error('cancelled'), {name: 'AbortError'});
@@ -76,8 +93,8 @@ function environment(game, target, files, scenario) {
       vm.runInContext(`
         BrowserData.request = async (_, store, operation) => {
           return operation({
-            get: () => undefined,
-            put: () => undefined,
+            get: key => storedFolders.get(key),
+            put: (value, key) => storedFolders.set(key, value),
             getAll: () => browserRows
           });
         };
@@ -87,6 +104,26 @@ function environment(game, target, files, scenario) {
     }
   }
   return {context, events};
+}
+
+async function verifySharedFolder() {
+  const paths = [
+    ['VG', 'VGカードリスト/cards_data.json'],
+    ['VG', 'VGデッキ作成/VG-decks_data.json'],
+    ['DM', 'DMカードリスト/DM-cards_data.json'],
+    ['WS', 'WSカードリスト/WS-cards_data.json'],
+    ['YGO', 'YGOカードリスト/YGO-cards_data.json'],
+    ['PKM', 'PKMカードリスト/PKM-cards_data.json']
+  ];
+  const files = new Map(paths.map(([game, file]) => [game + '/' + file, '["既存"]']));
+  const stored = new Map();
+  for (const [i, [game, file]] of paths.entries()) {
+    const {context, events} = environment(game, file, files, 'workspace success', stored);
+    if (i) context.showDirectoryPicker = () => { throw Error('共通フォルダを選び直してはいけない'); };
+    await vm.runInContext(`JsonPublisher.publish(${JSON.stringify(file)}, rows => [...rows, "新規"])`, context);
+    assert.deepEqual(JSON.parse(files.get(game + '/' + file)), ['既存', '新規']);
+    if (!i) assert.equal(events.filter(event => event === 'pick').length, 1);
+  }
 }
 
 async function verifyLegacyCards(game, scenario) {
@@ -141,6 +178,30 @@ async function verifyLegacyCards(game, scenario) {
   }
 }
 
+function verifyVanguardOrderSubtype() {
+  const target = 'VGカードリスト/cards_data.json';
+  const {context} = environment('VG', target, new Map(), 'success');
+  const source = fs.readFileSync(path.join(root, 'VG', 'VGカードリスト', 'register.js'), 'utf8');
+  const start = source.indexOf('(function (global) {');
+  const end = source.indexOf('})(window);', start) + '})(window);'.length;
+  vm.runInContext(source.slice(start, end), context);
+  const published = {cardId: 'order', name: '既存オーダー', cardType: 'セットオーダー', orderSubtype: '楽装'};
+  const local = {...published, orderSubtype: undefined, effect: 'ブラウザーで編集済み'};
+  const merge = context.CardRegistration.mergeExportCards;
+  assert.deepEqual({...merge([published], [local])[0]}, {...published, effect: local.effect});
+  assert.equal(merge([published], [{...local, orderSubtype: '魔法'}])[0].orderSubtype, '魔法');
+  assert.equal(merge([published], [{...local, name: '別カード'}])[0].orderSubtype, undefined);
+}
+
+async function verifyVanguardFileChange() {
+  const target = 'VGカードリスト/cards_data.json';
+  const files = new Map([[target, '["existing"]']]);
+  const {context, events} = environment('VG', target, files, 'stale snapshot');
+  await vm.runInContext(`JsonPublisher.publish(${JSON.stringify(target)}, rows => [...rows, "my edit"])`, context);
+  assert.deepEqual(JSON.parse(files.get(target)), ['existing', 'other editor', 'my edit']);
+  assert.deepEqual(events, ['pick', 'open', 'abort', 'open', 'commit']);
+}
+
 async function verifyGenericCards(game) {
   const target = game + 'カードリスト/' + game + '-cards_data.json';
   const records = [{id: 'updated', name: '先に発行したカード', updatedAt: '2026-12-12T12:00:00Z'}];
@@ -166,6 +227,9 @@ async function verifyGenericCards(game) {
     }
   }
   await verifyLegacyCards('VG', 'empty result');
+  verifyVanguardOrderSubtype();
+  await verifyVanguardFileChange();
   for (const game of ['WS', 'YGO', 'PKM']) await verifyGenericCards(game);
+  await verifySharedFolder();
   console.log('PASS: 5タイトルのカードJSON直接保存、既存行・分割データの保持、失敗時の原本保護');
 })().catch(error => { console.error(error); process.exitCode = 1; });

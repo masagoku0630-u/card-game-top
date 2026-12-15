@@ -1,6 +1,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {createHash, randomUUID} = require('node:crypto');
+const {execFile} = require('node:child_process');
+const {setTimeout: delay} = require('node:timers/promises');
+const {promisify} = require('node:util');
 
 const endpoint = '/__publish-json';
 const limit = 256 * 1024 * 1024;
@@ -32,6 +35,32 @@ for (const game of ['WS', 'YGO', 'PKM']) {
 const revision = bytes => '"' + createHash('sha256').update(bytes).digest('hex') + '"';
 const error = (status, message) => Object.assign(new Error(message), {status});
 const jsonHeaders = {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'};
+const runFile = promisify(execFile);
+const windowsReplace = `
+  $ErrorActionPreference = 'Stop'
+  $currentHash = (Get-FileHash -LiteralPath $env:TCG_PUBLISH_TARGET -Algorithm SHA256).Hash
+  if ($currentHash -ne $env:TCG_PUBLISH_HASH) { exit 3 }
+  [System.IO.File]::Replace($env:TCG_PUBLISH_TEMP, $env:TCG_PUBLISH_TARGET, [System.Management.Automation.Language.NullString]::Value)
+`;
+
+async function replaceFile(temporary, file, expected) {
+  try {
+    await fs.rename(temporary, file);
+  } catch (err) {
+    if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+    try {
+      await runFile(path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        ['-NoProfile', '-NonInteractive', '-Command', windowsReplace], {
+          env: {...process.env, TCG_PUBLISH_TEMP: temporary, TCG_PUBLISH_TARGET: file, TCG_PUBLISH_HASH: expected.slice(1, -1)},
+          timeout: 15000,
+          windowsHide: true
+        });
+    } catch (replacementError) {
+      if (replacementError.code === 3) throw error(409, '保存先が更新されました。もう一度保存してください。');
+      throw err;
+    }
+  }
+}
 
 function validate(bytes, schema, existing = false) {
   const status = existing ? 409 : 422;
@@ -118,13 +147,28 @@ function createJsonPublication(workspace) {
       if ((schema.cards || schema.kind === 'cards') && previousCount && !nextCount) {
         throw error(422, 'カードが0件になるため上書きを中止しました。');
       }
+      if (next.equals(original)) {
+        res.writeHead(204, {'Cache-Control': 'no-store'}).end();
+        return;
+      }
       temporary = path.join(path.dirname(file), '.' + randomUUID() + '.tmp');
       await fs.writeFile(temporary, next, {flag: 'wx', flush: true});
-      // 置き換えの直前にも確認し、別のアプリで更新されたファイルを保護する。
-      if (revision(await fs.readFile(await locate(relative))) !== expected) {
-        throw error(409, '保存先が更新されました。もう一度保存してください。');
+      for (let attempt = 0; ; attempt++) {
+        // 再試行中に別のアプリで更新されたファイルも保護する。
+        if (revision(await fs.readFile(await locate(relative))) !== expected) {
+          throw error(409, '保存先が更新されました。もう一度保存してください。');
+        }
+        try {
+          await replaceFile(temporary, file, expected);
+          break;
+        } catch (err) {
+          if (!['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+          if (attempt === 2) {
+            throw error(409, '保存先のファイルが使用中か、書き込みが制限されています。元のJSONを保護したまま保存を中止しました。');
+          }
+          await delay(150 * (attempt + 1));
+        }
       }
-      await fs.rename(temporary, file);
       res.writeHead(204, {'Cache-Control': 'no-store'}).end();
     } finally {
       if (temporary) await fs.unlink(temporary).catch(() => {});
@@ -136,6 +180,7 @@ function createJsonPublication(workspace) {
     if (pathname !== endpoint && !pathname.startsWith(endpoint + '/')) return false;
     handle(req, res, pathname).catch(err => {
       const status = err.status || (err.code === 'ENOENT' ? 404 : 500);
+      if (status === 500) console.error('JSONの保存に失敗しました。', err.code || err.name, err.syscall || err.message);
       const message = err.status ? err.message : status === 404
         ? '保存先のJSONファイルが見つかりません。'
         : 'JSONを保存できませんでした。ファイルの使用状況や書き込み権限を確認してください。';
