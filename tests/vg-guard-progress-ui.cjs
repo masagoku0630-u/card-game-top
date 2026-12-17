@@ -13,6 +13,7 @@ await page.route('**/learn-fight.js',r=>r.fulfill({contentType:'text/javascript'
 await page.route('**/VG-mission.js',r=>r.fulfill({contentType:'text/javascript',body:'VGRecipeStore.load=async()=>[];const originalStart=MissionBattle.start;MissionBattle.start=(...args)=>(window.testBattle=originalStart(...args));\nconst originalAction=MissionLearning.action;MissionLearning.action=(s,c,k,choices)=>k==="attack"?(choices.find(x=>x.value)?.value||null):originalAction(s,c,k,choices);\n'+fs.readFileSync(folder+'VG-mission.js','utf8')}));
 await page.goto('http://127.0.0.1:'+server.address().port+'/'+encodeURI(folder)+'VG-mission.html?learn=1');
 if(viewport.width===844) await page.getByRole('button',{name:'TAP TO START',exact:true}).click();
+await page.locator('#story[open] .story-skip').click();
 await page.getByRole('button',{name:'手札を確定',exact:true}).waitFor();
 await page.locator('#hand > button').nth(1).click();await page.locator('#hand > button').nth(3).click();await page.emulateMedia({reducedMotion:'no-preference'});
 await page.getByRole('button',{name:'選択したカードを交換',exact:true}).click();

@@ -13,6 +13,9 @@ const cards = [0, 1, 3].map(grade => ({
   cardId: 'grade' + grade, name: 'テスト' + grade, grade, cardType: 'ノーマルユニット', image, power: 7000, shield: 5000, effect: '',
   clan: 'ロイヤルパラディン', vStandard: true
 }));
+const ownStarter = {...cards[0], cardId: 'DZ-SS22/051', name: '熱気の刃 アルダート',
+  effect: '【自】:このユニットがライドされた時、あなたが後攻なら、1枚引く。'};
+const enemyStarter = {...ownStarter, cardId: 'enemy-starter', name: '相手のデッキのファーストヴァンガード'};
 function recipe(key, regulation) {
   const d = key === 'd';
   return {
@@ -38,7 +41,7 @@ function recipe(key, regulation) {
   await once(server, 'listening');
   let browser;
   try {
-    browser = await chromium.launch({ channel: 'msedge', headless: true });
+    browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'msedge', headless: true });
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     await page.addInitScript(() => {
       const original = URL.createObjectURL;
@@ -47,29 +50,64 @@ function recipe(key, regulation) {
         return original.call(URL, blob);
       };
     });
-    await page.route('**/cards_data.json', route => route.fulfill({ json: cards }));
-    const d = recipe('d'); // 旧データはレギュレーションの記録がなくてもD版で選べる
-    await page.route('**/VG-registered-recipes.json', route => route.fulfill({ json: { recipes: [d] } }));
-    await page.route('**/learn-decks.json', route => route.fulfill({ json: {
+    await page.route('**/cards_data.json', route => route.fulfill({ json: [...cards, ownStarter, enemyStarter] }));
+    const d = {...recipe('d'), character: '明導アキナ'}; // 旧データはレギュレーションの記録がなくてもD版で選べる
+    const rivals = ['員弁ナオ', '清蔵タイゾウ', '西塔ミコト', '伊勢木マサノリ'].map((character, index) => ({
+      ...d, character, recipeId: 'rival-' + index, title: character + 'のデッキ'
+    }));
+    rivals[0].rideDeck = [{cardNumber: ownStarter.cardId}, ...d.rideDeck.slice(1)];
+    const alternate = {
+      ...rivals.at(-1), recipeId: 'alternate', title: '伊勢木マサノリの別デッキ',
+      rideDeck: [{cardNumber: enemyStarter.cardId}, ...d.rideDeck.slice(1)]
+    };
+    const dRecipes = [d, ...rivals, alternate];
+    await page.route('**/VG-registered-recipes.json', route => route.fulfill({ json: { recipes: dRecipes } }));
+    const published = {
       decks: [], characters: [{
         id: 'legacy', name: '旧形式のキャラ',
         image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=',
         dialogue: { 対戦前: ['移行するセリフ'] }
       }]
-    } }));
+    };
+    await page.route('**/learn-decks.json', route => route.fulfill({ json: published }));
+    await page.route('**/__publish-json', route => route.fulfill({ status: 204, headers: {'X-TCG-JSON-Publish': '1'} }));
+    await page.route('**/__publish-json/**/learn-decks.json', route => route.request().method() === 'PUT'
+      ? route.fulfill({ status: 204 })
+      : route.fulfill({ json: published, headers: {'ETag': '"test-revision"'} }));
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const rule = 'http://127.0.0.1:' + server.address().port + '/' + encodeURI('VG/VG-rule.html');
+    const admin = new URL('登録・開発/index.html', rule).href;
+    async function openFight(label, preview = false, skipIntro = false) {
+      await page.goto(preview ? admin : rule);
+      const link = preview
+        ? page.getByRole('link', {name: new RegExp('ゲームで覚える（' + label + '）')})
+        : page.locator('.game-formats').getByRole('link', {name: label, exact: true});
+      await link.click();
+      await page.locator('.fight-landscape-start').click();
+      const intro = page.locator('#story[open]');
+      await intro.waitFor();
+      assert.equal(await page.locator('#learn-setup').isVisible(), false);
+      assert.equal(await intro.locator('.story-speaker').textContent(), '明導アキナ');
+      if (skipIntro) {
+        await intro.getByRole('button', {name:'スキップ', exact:true}).click();
+      } else {
+        await intro.getByRole('button', {name:/^次へ/}).click();
+        assert.match(await intro.locator('p').textContent(), /まずは自分が使うデッキ/);
+        await intro.getByRole('button', {name:'自分のデッキを選ぶ', exact:true}).click();
+      }
+      await page.locator('#learn-setup[open]').waitFor();
+    }
     await page.goto(rule);
-    assert.equal(await page.locator('.game-formats a').count(), 3);
-    await page.locator('.game-formats').getByRole('link', { name: 'Vスタンダード' }).click();
+    assert.equal(await page.locator('.game-formats a').count(), 1);
+    assert.equal(await page.locator('.game-formats button:disabled').count(), 2);
+    await openFight('Vスタンダード', true, true);
     await page.waitForFunction(() => document.querySelector('#learn-status').textContent.includes('練習用デッキがありません'));
     assert.equal(await page.locator('#learn-start').isDisabled(), true);
-    await page.locator('#learn-setup').getByRole('link', { name: 'ルール紹介に戻る' }).click();
-    assert.equal(new URL(page.url()).hash, '#game-title');
-
-    const admin = new URL('登録・開発/index.html', rule).href;
-    await page.goto(admin);
+    assert.equal(await page.locator('#learn-next').isDisabled(), true);
+    assert.equal(await page.locator('#learn-character-field').isVisible(), false);
+    await page.locator('#learn-setup').getByRole('link', { name: '登録・開発トップに戻る' }).click();
+    assert.equal(page.url(), admin);
     await page.getByRole('link', { name: /ゲームで覚える用デッキ登録/ }).click();
     const hub = page.url();
     await page.locator('#learn-character-fields:enabled').waitFor();
@@ -121,23 +159,72 @@ function recipe(key, regulation) {
     assert.equal(await page.locator('#deckName').inputValue(), '練習用 v');
     assert.equal(await page.getByLabel('相手として登場するキャラ').locator('option:checked').textContent(), '練習相手');
     assert.match(await page.locator('#headerDeckCount').textContent(), /9\/50枚/);
-    await page.goto(rule);
     for (const [label, id] of [['Dスタンダード', 'd'], ['Vスタンダード', 'v'], ['Pスタンダード', 'p']]) {
-      await page.locator('.game-formats').getByRole('link', { name: label }).click();
-      await page.locator('#learn-start:enabled').waitFor();
+      await openFight(label, id !== 'd');
+      const next = page.getByRole('button', {name:'相手のデッキ選択へ', exact:true});
+      await next.waitFor();
+      await page.locator('#learn-next:enabled').waitFor();
       assert.match(await page.locator('#learn-setup h1').textContent(), new RegExp(label));
-      const options = await page.locator('#learn-player option').evaluateAll(items => items.map(o => o.textContent));
-      assert.equal(options.length, 1);
-      assert.match(options[0], new RegExp((id === 'd' ? '再現デッキ ' : '練習用 ') + id + '$'));
-      assert.equal(await page.locator('#learn-enemy').inputValue(), await page.locator('#learn-player').inputValue());
-      assert.equal(await page.locator('#learn-character-field').isVisible(), id === 'd');
-      await page.locator('#learn-mode').selectOption('off');
+      const playerDecks = page.locator('#learn-player');
+      const enemyDecks = page.locator('#learn-enemy');
+      const playerChoice = playerDecks.locator('input:checked');
+      const enemyChoice = enemyDecks.locator('input:checked');
+      const choices = await playerDecks.locator('.learn-deck-choice').allTextContents();
+      assert.equal(choices.length, id === 'd' ? dRecipes.length : 1);
+      assert.match(choices[0], new RegExp((id === 'd' ? '再現デッキ ' : '練習用 ') + id + '$'));
+      assert.equal(await playerDecks.isVisible(), true);
+      assert.equal(await enemyDecks.isVisible(), false);
+      assert.equal(await page.locator('#learn-start').isVisible(), false);
+      const defaultDeck = await playerChoice.inputValue();
+      if (id === 'd') {
+        await playerChoice.press('ArrowDown');
+        assert.equal(await playerChoice.inputValue(), 'rival-0');
+      }
+      await next.click();
+      assert.equal(await playerDecks.isVisible(), false);
+      assert.equal(await enemyDecks.isVisible(), true);
+      assert.equal(await enemyChoice.inputValue(), defaultDeck);
+      assert.equal(await page.locator('#learn-order-limit').count(), 0);
+      assert.equal(await page.locator('#learn-character-field').isVisible(), true);
+      const rail = page.locator('#learn-character-rail');
+      if (id === 'd') {
+        assert.equal(await rail.getByRole('radio').count(), 5);
+        await page.waitForFunction(() => document.querySelector('#learn-character-rail img').naturalWidth > 0);
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+        assert.equal(await page.getByRole('button', {name: '前のキャラを表示'}).isDisabled(), true);
+        await page.getByRole('button', {name: '次のキャラを表示'}).click();
+        await page.waitForFunction(() => document.querySelector('#learn-character-rail').scrollLeft > 0);
+        assert.equal(await rail.getByRole('radio', {name: d.character}).isChecked(), true);
+        const last = rail.getByText(alternate.character, {exact: true});
+        await last.click();
+        const radio = rail.getByRole('radio', {name: alternate.character});
+        assert.equal(await radio.isChecked(), true);
+        assert.deepEqual(await enemyDecks.locator('.learn-deck-choice').allTextContents(), [rivals.at(-1).title, alternate.title]);
+        await radio.press('ArrowLeft');
+        assert.equal(await rail.getByRole('radio', {name: '西塔ミコト'}).isChecked(), true);
+        assert.equal(await enemyChoice.inputValue(), 'rival-2');
+        await rail.getByRole('radio', {name: '西塔ミコト'}).press('ArrowRight');
+        await enemyDecks.getByText(alternate.title, {exact: true}).click();
+        assert.equal(await enemyChoice.inputValue(), alternate.recipeId);
+        await page.getByRole('button', {name:'自分のデッキ選択に戻る', exact:true}).click();
+        assert.equal(await playerDecks.isVisible(), true);
+        assert.equal(await enemyDecks.isVisible(), false);
+        assert.equal(await playerChoice.inputValue(), 'rival-0');
+        await next.click();
+        assert.equal(await enemyChoice.inputValue(), alternate.recipeId);
+      } else {
+        assert.equal(await rail.getByRole('radio', {name: '練習相手'}).isChecked(), true);
+        assert.equal(await rail.locator('img').getAttribute('src'), expectedPortraits[id]);
+      }
+      await page.locator('#learn-mode').selectOption(id === 'd' ? 'on' : 'off');
       await page.locator('#learn-start').click();
       if (id === 'd') {
+        await page.locator('#story[open]').waitFor();
+        assert.equal(await page.locator('.story-speaker').textContent(), alternate.character);
         await page.locator('.story-skip').click();
       } else {
-        assert.equal(options[0], '練習用 ' + id);
-        assert.match(await page.locator('#learn-enemy option:checked').textContent(), /^練習相手 ／ /);
+        assert.equal(choices[0], '練習用 ' + id);
+        assert.match(await enemyDecks.locator('label:has(input:checked)').textContent(), /^練習相手 ／ /);
         await page.locator('#story[open]').waitFor();
         assert.equal(await page.locator('.story-speaker').textContent(), '練習相手');
         assert.equal(await page.locator('#story p').textContent(), id + 'の対戦前の一言');
@@ -151,6 +238,29 @@ function recipe(key, regulation) {
       assert.equal(await page.locator('#hand > button').count(), 5);
       if (id === 'd') {
         assert.equal(await page.locator('.hidden-pile img[alt$="ライドデッキ"]').count(), 2);
+        await page.getByRole('button', { name: '手札を確定', exact: true }).click();
+        await page.locator('[data-unit-side="player"][data-unit-slot="vanguard"]').getByAltText(ownStarter.name).waitFor();
+        await page.locator('[data-unit-side="opponent"][data-unit-slot="vanguard"]').getByAltText(enemyStarter.name).waitFor();
+        const detail = page.locator('#detail[open]');
+        const rideTitle = detail.getByText('ライドデッキからライドするカードを選択', {exact: true});
+        const coachNext = page.locator('#learn-coach[open] button');
+        while (!(await rideTitle.isVisible())) {
+          await rideTitle.or(coachNext).first().waitFor();
+          if (await coachNext.isVisible()) await coachNext.click();
+        }
+        assert.equal(await detail.evaluate(el=>getComputedStyle(el,'::backdrop').backgroundColor),'rgb(0, 0, 0)');
+        await detail.getByRole('button', {name: cards[1].name, exact: true}).click();
+        await detail.getByText('捨てる手札を1枚選んでライド', {exact: true}).waitFor();
+        const handBefore = await page.locator('#hand > button').count();
+        await detail.locator('.card-option').first().click();
+        await page.waitForFunction(expected => document.querySelector('.phase h1').textContent === 'メインフェイズ' &&
+          document.querySelector('#hand').children.length === expected, handBefore,
+          {timeout: 8000}).catch(async error => {
+          throw Error(`ライド後の手札枚数: ${await page.locator('#hand > button').count()}（ライド前: ${handBefore}）\n${errors.join('\n')}`, {cause: error});
+        });
+        assert.equal(await detail.count(),0);
+        assert.equal(await page.locator('#ability-demo-controls').isVisible(),false);
+        assert.equal(await page.locator('#ability-demo-run').isVisible(),false);
       } else {
         assert.doesNotMatch(await page.evaluate(() => window.testPlaymat), /ライドデッキ|RIDE DECK/);
         assert.equal(await page.locator('.hidden-pile img[alt$="ライドデッキ"]').count(), 0);
@@ -160,20 +270,22 @@ function recipe(key, regulation) {
         await page.locator('#learn-coach[open]').waitFor();
         assert.equal(await page.locator('#learn-coach p').textContent(), id + 'は私から始めるね。');
       }
-      await page.goto(rule);
     }
     assert.deepEqual(errors, []);
     await page.goto(hub);
-    const downloadEvent = page.waitForEvent('download');
-    await page.getByRole('button', {name:'全デッキとキャラをJSONに書き出す'}).click();
-    const archive = JSON.parse(await fs.readFile(await (await downloadEvent).path(), 'utf8'));
+    const [saved] = await Promise.all([
+      page.waitForResponse(response => response.request().method() === 'PUT' && response.url().endsWith('/learn-decks.json')),
+      page.getByRole('button', {name:'公開JSONに上書き保存'}).click()
+    ]);
+    assert.equal(saved.status(), 204);
+    const archive = saved.request().postDataJSON();
     assert.equal(archive.characters.length, 2);
     const registered = archive.characters.find(character => character.name === '練習相手');
     assert.equal(archive.decks.length, 2);
     assert(archive.decks.every(deck => deck.characterId === registered.id));
     assert.equal(registered.profiles['Vスタンダード'].image, expectedPortraits.v);
     assert.equal(registered.profiles['Pスタンダード'].image, expectedPortraits.p);
-    console.log('PASS: legacy profile migration, independent V/P portraits and dialogue, export, deck assignments and playmat zones');
+    console.log('PASS: introductory dialogue, own deck then opponent deck, back navigation, chosen decks in the fight, and V/P profiles');
   } finally {
     await browser?.close();
     server.close();

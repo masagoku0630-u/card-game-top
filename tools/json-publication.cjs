@@ -16,6 +16,7 @@ const targets = new Map([
   ['VG/VGミッションファイト/learn-decks.json', {field: 'decks', key: 'id', legacyArray: true}],
   ['VG/VGミッションファイト/missions.json', {field: 'missions', key: 'id'}],
   ['VG/VGミッションファイト/ability-terms.json', {key: 'name'}],
+  ['VG/VGミッションファイト/ability-blocks.json', {key: 'text'}],
   ['DM/DMカードリスト/DM-cards_data.json', {key: 'cardId', cards: true, split: true}],
   ['DM/DMデッキ作成/DM-decks_data.json', {key: 'id'}],
   ['DM/DMデッキ作成/DM-registered-recipes.json', {field: 'recipes', key: 'recipeId', split: true}],

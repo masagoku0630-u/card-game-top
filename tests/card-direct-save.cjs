@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const root = path.resolve(__dirname, '../..');
-const { normalizeOrderSubtype } = require('../../VG/VGカードリスト/card-metadata.js');
+const { fillOrderSubtypes, normalizeOrderSubtype } = require('../../VG/VGカードリスト/card-metadata.js');
 const kept = {cardId: 'kept', name: '既存', value: 1};
 const edited = {cardId: 'edited', name: '編集中', value: 1};
 const updates = [{...edited, value: 2}, {cardId: 'added', name: '追加', value: 3}];
@@ -77,7 +77,7 @@ function environment(game, target, files, scenario, storedFolders = new Map()) {
     DOMException,
     setTimeout,
     console: {error() {}},
-    VGCardMetadata: {normalize: value => value, normalizeOrderSubtype},
+    VGCardMetadata: {normalize: value => value, normalizeOrderSubtype, fillOrderSubtypes},
     normalizeEffectCard: value => value
   });
   context.window = context;
@@ -191,6 +191,10 @@ function verifyVanguardOrderSubtype() {
   assert.deepEqual({...merge([published], [local])[0]}, {...published, effect: local.effect});
   assert.equal(merge([published], [{...local, orderSubtype: '魔法'}])[0].orderSubtype, '魔法');
   assert.equal(merge([published], [{...local, name: '別カード'}])[0].orderSubtype, undefined);
+  const reprint = {...local, cardId: 'reprint'};
+  assert.equal(fillOrderSubtypes([published, reprint])[1].orderSubtype, '楽装');
+  assert.equal(fillOrderSubtypes([published, {...reprint, grade: 1}])[1].orderSubtype, undefined);
+  assert.equal(fillOrderSubtypes([published, {...published, orderSubtype: '魔法'}, reprint])[2].orderSubtype, undefined);
 }
 
 async function verifyVanguardFileChange() {
