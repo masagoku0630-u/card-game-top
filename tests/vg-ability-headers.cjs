@@ -12,6 +12,131 @@ const call = '【起】【V】:あなたのドロップからグレード2以下
 const riddenDraw = '【自】:このユニットがライドされた時、あなたが後攻なら、1枚引く。';
 const unit = (effect = '', grade = 2) => ({name: 'ユニット', cardType: 'ノーマルユニット', effect, grade, power: 10000, shield: 5000});
 
+function testDiagnostics() {
+  const diagnose = text => Compiler.diagnose(Compiler.compileLine(text));
+  const timing = diagnose('【自】【(R)】:このユニットが(G)に置かれた時、1枚引く。');
+  assert.equal(timing.category,'発動タイミング');
+  assert.equal(timing.fragment,'このユニットが(G)に置かれた時');
+  const cost = diagnose('【起】【(V)】:【コスト】[手札から1枚バインドする]ことで、1枚引く。');
+  assert.equal(cost.category,'コスト');
+  assert.equal(cost.fragment,'【コスト】[手札から1枚バインドする]ことで、');
+  const condition = diagnose('【永】【(R)】:あなたのソウルに「テスト」があるなら、このユニットのパワー+5000。');
+  assert.equal(condition.category,'発動条件・適用条件');
+  assert.equal(condition.fragment,'あなたのソウルに「テスト」があるなら');
+  const action = diagnose('【起】【(R)】:相手のリアガードを1枚選び、新バインドする。');
+  assert.equal(action.category,'処理内容');
+  assert(action.terms.includes('新バインド'));
+  assert.equal(diagnose('【起】【(R)】:1枚引く。未知の処理を行う。').fragment,'未知の処理を行う。');
+  const mappedSource='【自】【(R)】:このユニットが攻撃した時、未知の処理を行う。';
+  const mappedTiming={phrase:'このユニットが攻撃した時',canonical:'このユニットがアタックした時'};
+  const mappedFailure=Compiler.compileReplacement('このユニットが攻撃した時、未知の処理を行う。',mappedSource,mappedTiming);
+  assert.equal(Compiler.diagnose(mappedFailure).fragment,'未知の処理を行う。');
+  assert.equal(Compiler.diagnose(mappedFailure).category,'処理内容');
+  const input='【起】【(R)】:未知の条件なら勝つ。';
+  const saved=Compiler.compile(input,new Map([[input,{notes:'【起】【(R)】:【コスト】[手札をバインドする]ことで、1枚引く。'}]]))[0];
+  assert.equal(Compiler.diagnose(saved.attempts[0].result).category,'コスト');
+  assert.equal(Compiler.diagnose(saved).fragment,'未知の条件なら');
+  assert.match(Compiler.failureMessage(saved),/該当箇所「未知の条件なら」/);
+}
+
+async function testRideTarget() {
+  const effect='【自】:このユニットが「ベルクレア」を含むグレード3にライドされた時、あなたの山札を上から7枚見て、2枚まで選び、捨て、山札をシャッフルする。';
+  const program=Compiler.compileLine(effect);
+  assert.equal(program.ok,true);
+  assert.deepEqual(program.rideTo,{name:'ベルクレア',nameMode:'contains',grade:3,gradeMode:'exact'});
+  assert.equal(Compiler.compileReplacement('【自】:このユニットがライドされた時、1枚引く。',effect).ok,false);
+  const timing={phrase:Compiler.timingPhrase(effect),canonical:'このユニットがライドされた時'};
+  assert.deepEqual(Compiler.compileSource(effect,timing).rideTo,program.rideTo);
+  const exact=Compiler.compileLine('【自】:このユニットが「悠久の大魔法師 ベルクレア」にライドされた時、1枚引く。');
+  assert.equal(exact.rideTo.nameMode,'exact');
+  assert.equal(Compiler.matchesRideTarget(exact.rideTo,'別のベルクレア',3),false);
+  assert.equal(Compiler.compileLine('【自】:このユニットがグレード3以上にライドされた時、1枚引く。').rideTo.gradeMode,'atLeast');
+  const ids=Array.from({length:9},(_,index)=>'deck'+index);
+  const cards=new Map([
+    ['old',{...unit(effect,2),name:'稀代の魔法師 ベルクレア'}],['correct',{...unit('',3),name:'悠久の大魔法師 ベルクレア'}],
+    ['wrongName',{...unit('',3),name:'別のヴァンガード'}],['wrongGrade',{...unit('',2),name:'ベルクレア'}],
+    ...ids.map(id=>[id,unit()])
+  ]);
+  for(const [target,count] of [['correct',2],['correct',1],['correct',0],['wrongName',0],['wrongGrade',0]]) {
+    const game=Battle.start({player:{field:{vanguard:'old'},hand:[{cardId:target,count:1}],
+      remainingMain:ids.map((cardId,index)=>({cardId,count:1,positions:[index+1]}))},opponent:{field:{vanguard:'wrongName'}}},cards);
+    game.state.phase='ride';
+    assert.equal(game.ride(0,false),true);
+    const rules=game.skills.available('ridden',{side:'player',slot:'vanguard'});
+    assert.equal(rules.length,target==='correct'?1:0);
+    if(!rules.length)continue;
+    const selected=[];
+    assert.equal(await game.skills.run(rules[0],async(_title,choices)=>{
+      const offered=choices.filter(choice=>choice.id).map(choice=>choice.id);
+      assert.deepEqual(offered,ids.slice(0,7).filter(id=>!selected.includes(id)));
+      if(selected.length===count)return choices.find(choice=>choice.done);
+      const next=choices.find(choice=>choice.id===offered.at(-1));selected.push(next.id);return next;
+    }),true);
+    assert.deepEqual(game.state.player.drop,selected);
+    assert.deepEqual([...game.state.player.deck].sort(),ids.filter(id=>!selected.includes(id)).sort());
+    assert.equal(game.state.skillMotions.at(-1).shuffle,true);
+  }
+}
+
+async function testRegisteredTiming() {
+  const original='【自】【(R)】【ターン1回】:登場時、相手のヴァンガードがグレード3以上なら、1枚引く。';
+  const second='【自】【(R)】:登場時、2枚引く。';
+  const timing={phrase:'登場時',canonical:'このユニットが(R)に登場した時'};
+  const registrations=new Map([[original,{text:original,notes:'',execution:'',timing}]]);
+  assert.equal(Compiler.compileLine(original).reason,'発動タイミングが未対応');
+  assert.equal(Compiler.compile(original,registrations)[0].once,true);
+  assert.equal(Compiler.compile(second,registrations)[0].event,'enter');
+  assert.equal(Compiler.compileReplacement('山札から1枚引く。',original,timing).ok,false);
+  assert.equal(Compiler.compileReplacement('このユニットがアタックした時、1枚引く。',original,timing).ok,false);
+  assert.equal(Compiler.compileReplacement('このユニットが登場した時、2枚引く。',second,timing).ok,true);
+  const cards=new Map([['registered',unit(original)],['shared',unit(second)],['grade2',unit('',2)],['grade3',unit('',3)]]);
+  const side={field:{vanguard:'grade2',frontLeft:'registered',frontRight:'shared'},remainingMain:[{cardId:'grade2',count:6}]};
+  const game=Battle.start({player:side,opponent:{field:{vanguard:'grade2'}}},cards,[],registrations);
+  game.state.turnNumber=2;game.state.phase='main';
+  const enter=slot=>game.skills.available('enter',{side:'player',slot});
+  assert.equal(enter('frontLeft').length,0);
+  game.state.opponent.field.vanguard='grade3';
+  assert.equal(game.skills.available('attack',{side:'player',slot:'frontLeft'}).length,0);
+  assert.equal(await game.skills.run(enter('frontLeft')[0],async()=>null),true);
+  assert.equal(enter('frontLeft').length,0);
+  assert.equal(await game.skills.run(enter('frontRight')[0],async()=>null),true);
+  assert.equal(game.state.player.hand.length,3);
+}
+
+async function testBoostEnd() {
+  const effect='【自】【(R)】:このユニットがブーストしたバトル終了時、【コスト】[【ソウルブラスト】(1),このユニットを退却させる]ことで、1枚引く。';
+  const summary='このユニットがブーストしたバトル終了時、ソウルブラスト1することと自身を退却させることで山札の上から1枚引く。';
+  assert.equal(Compiler.compileLine(effect).event,'boostEnd');
+  assert.equal(Compiler.compareSummary(summary,effect),true);
+  assert.equal(Compiler.compareSummary(summary.replace('ソウルブラスト1','ソウルブラスト2'),effect),false);
+  const cards=new Map([['angel',{...unit(effect,1),name:'ペインキラー・エンジェル',power:8000}],['rear',unit()],['vg',{...unit('',3),power:30000}]]);
+  const side=soul=>({field:{vanguard:'vg',frontLeft:'rear',backLeft:'angel',backRight:'angel'},soul:soul?[{cardId:'rear',count:1}]:[],remainingMain:[{cardId:'rear',count:10}]});
+  for(const [boost,soul,use,opponent] of [[true,true,true,false],[true,true,false,false],[false,true,true,false],[true,false,true,false],[true,true,true,true]]) {
+    const game=Battle.start({player:side(soul),opponent:side(soul)},cards);
+    const who=opponent?game.state.opponent:game.state.player;
+    game.state.turn=opponent?'opponent':'player';game.state.phase='battle';
+    let offered=0;
+    const view={async skill(event,ctx){
+      const rules=game.skills.available(event,ctx);
+      if(event==='boostEnd'){
+        offered+=rules.length;
+        assert.equal(ctx.slot,'backLeft');
+        assert.equal(who.rested.has('backLeft'),true);
+        if(rules.length){assert.equal(rules[0].optional,true);assert.equal(rules[0].id,'angel');if(use)assert.equal(await game.skills.run(rules[0],async(_,choices)=>choices[0]),true);}
+      }else assert.equal(rules.some(rule=>rule.id==='angel'),false);
+    }};
+    if(opponent)await game.enemyAttack('frontLeft',[],'vanguard',undefined,view,boost);
+    else await game.attack('frontLeft',boost,'vanguard',[],undefined,view);
+    const resolve=boost&&soul&&use;
+    assert.equal(offered,boost&&soul?1:0);
+    assert.equal(who.field.backLeft,resolve?undefined:'angel');
+    assert.equal(who.field.backRight,'angel');
+    assert.equal(who.soul.length,soul&&!resolve?1:0);
+    assert.deepEqual(who.drop,resolve?['rear','angel']:[]);
+    assert.equal(who.hand.length,resolve?1:0);
+  }
+}
+
 function testKoufu() {
   const original = '【永】【(R)/(G)】:あなたのヴァンガードが「ヴァルガ」を含むグレード3以上なら、このユニットのパワー+5000/シールド+5000。(相手ターンも有効)';
   const summary = 'リアガードサークルかガーディアンサークルにこのカードがある時ヴァンガードがヴァルガを含むグレード3以上ならこのユニットのパワー+5000/シールド+5000。相手ターンも有効';
@@ -44,6 +169,25 @@ function testKoufu() {
   state.opponent.field.vanguard = 'varga';
   assert.equal(game.power(state.opponent,'frontLeft'),13000);
   assert.equal(game.shield('koufu',state.opponent),10000);
+}
+
+function testGuardianEnemyGrade() {
+  const effect='【永】【(G)】:相手のヴァンガードがグレード3以上なら、このユニットのシールド+5000。';
+  const program=Compiler.compileLine(effect);
+  assert.equal(program.ok,true);
+  assert.deepEqual(program.condition,{kind:'enemyGrade',min:3});
+  const cards=new Map([['guardian',{...unit(effect,0),cardType:'トリガーユニット',shield:15000}],['grade2',unit('',2)],['grade3',unit('',3)]]);
+  const side=vanguard=>({field:{vanguard},hand:[{cardId:'guardian',count:1}]});
+  const game=Battle.start({player:side('grade2'),opponent:side('grade3')},cards);
+  const {player,opponent}=game.state;
+  assert.equal(game.guardOptions(player)[0].shield,20000);
+  assert.equal(game.guardOptions(opponent)[0].shield,15000);
+  opponent.field.vanguard='grade2';
+  assert.equal(game.guardOptions(player)[0].shield,15000);
+  player.field.vanguard='grade3';
+  assert.equal(game.guardOptions(opponent)[0].shield,20000);
+  opponent.skillModifiers={vanguard:[{grade:1,owner:'opponent'}]};
+  assert.equal(game.guardOptions(player)[0].shield,20000);
 }
 
 async function testVarga() {
@@ -304,6 +448,11 @@ async function test() {
   assert.deepEqual(timing(),optionalEffects.map(effect=>[effect,true]));
   await testVarga();
   testKoufu();
+  testGuardianEnemyGrade();
+  await testBoostEnd();
+  await testRegisteredTiming();
+  await testRideTarget();
+  testDiagnostics();
   console.log('PASS: ability timing, Aldart draw, and Varga attack cost, front-row retire, and same-battle stand');
 }
 

@@ -1,4 +1,4 @@
-const assert=require('node:assert/strict'),v=require('../ヴァンガード/VGミッションファイト/ability-vocabulary.js');
+const assert=require('node:assert/strict'),v=require('../../VG/VGミッションファイト/ability-vocabulary.js');
 const text='【自】【(V)】:このユニットにライドされた時、グレード3以上なら、そのターン中、このユニットのクリティカル+1。リアガードを1枚選び、スタンドする。カウンターブラスト①。「未知ドラゴン」を含むグレード3以上を1枚選び、コールする。';
 assert.deepEqual(v.candidates(text),[]);
 assert.ok(v.candidates('新バインドする。').some(r=>r.term==='新バインド'));
@@ -7,4 +7,7 @@ v.setKnownTerms([{name:'新バインド',aliases:['別バインド']}]);assert.e
 assert.deepEqual(v.candidates('【永】【(V)】:あなたのターン中、パワー+10000。'),[]);
 assert.equal(v.candidates('未知スキル。未知スキル。').length,1);
 assert.ok(v.candidates('【新能力】を得る。').some(r=>r.term==='新能力'));
+assert.deepEqual(v.candidates('あなたはオーダーを追加で1回プレイでき、2枚バインドする。'),[]);
+assert.deepEqual(v.candidates('あなたの山札から1枚ソウルに置き、カードを2枚ドローする。'),[]);
+assert.ok(v.candidates('赫月カードを1枚まで探す。').some(r=>r.term==='赫月カード'));
 console.log('PASS: basic terms/grammar suppressed; saved and legacy aliases suppressed; unknown terms retained and deduplicated');

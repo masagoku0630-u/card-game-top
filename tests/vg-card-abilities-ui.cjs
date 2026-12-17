@@ -21,8 +21,10 @@ const {chromium}=require('C:/Users/masag/.cache/codex-runtimes/codex-primary-run
  const root=path.resolve(__dirname,'../..');
  const contentTypes={'.js':'text/javascript','.css':'text/css','.json':'application/json','.svg':'image/svg+xml','.webp':'image/webp'};
  await page.route('http://ability.test/**',async route=>{const relative=decodeURIComponent(new URL(route.request().url()).pathname);const name=path.basename(relative);if(name==='cards_data.json')return route.fulfill({json:[{cardId:'A',name:'テストA',effect:'【自】【(R)】:このユニットがアタックしたとき、相手のリアガードを1枚選び、新バインドする。'},{cardId:'B',name:'テストB',effect:'【起】【(R)】:相手のリアガードを1枚選び、新バインドする。'},{cardId:'C',name:'未対応',effect:'【起】【(R)】:未知の条件なら勝つ。'}]});const file=path.resolve(root,'.'+relative);if(fs.existsSync(file))return route.fulfill({body:fs.readFileSync(file),contentType:contentTypes[path.extname(name)]||'text/html'});return route.fulfill({status:404,body:''});});
- await page.goto('http://ability.test/VG/登録・開発/VG-Term-register.html');await page.getByRole('button',{name:/テストA/}).click();assert.match(await page.locator('#ability-block-editor #ability-blockers').textContent(),/自動処理 0\/1件/);assert.equal(await page.locator('#ability-review').count(),0);assert.equal(await page.locator('.ability-candidates button').first().evaluate(e=>getComputedStyle(e).color),'rgb(23, 42, 71)');assert.equal(await page.locator('#legacy-term-editor').getAttribute('open'),null);
- await page.locator('.ability-candidates').getByRole('button',{name:'新バインド',exact:true}).click();assert.equal(await page.locator('#vocab-term').inputValue(),'新バインド');await page.locator('#vocab-meaning').fill('バインドゾーンに置く');await page.locator('#vocab-canonical').fill('バインド');await page.locator('#vocab-save').click();await page.locator('#vocab-save-status').getByText(/用語を保存しました/).waitFor();
+ await page.goto('http://ability.test/VG/登録・開発/VG-Term-register.html');await page.getByRole('button',{name:/テストA/}).click();assert.match(await page.locator('#ability-block-editor #ability-blockers').textContent(),/自動処理 0\/1件/);assert.equal(await page.locator('#ability-review').count(),0);assert.equal(await page.locator('.ability-candidates').count(),0);assert.equal(await page.locator('#vocab-editor').getAttribute('open'),null);assert.equal(await page.locator('#legacy-term-editor').getAttribute('open'),null);
+ assert.match(await page.locator('#ability-draft-diagnostic').textContent(),/未登録の用語候補.*新バインド/);
+ assert.match(await page.locator('#ability-parts').textContent(),/解釈が止まった箇所.*新バインド/);
+ await page.locator('#vocab-editor summary').click();await page.locator('#vocab-term').fill('新バインド');assert.equal(await page.locator('#vocab-term').inputValue(),'新バインド');await page.locator('#vocab-meaning').fill('バインドゾーンに置く');await page.locator('#vocab-canonical').fill('バインド');await page.locator('#vocab-save').click();await page.locator('#vocab-save-status').getByText(/用語を保存しました/).waitFor();
  for(const id of ['vocab-term','vocab-meaning','vocab-canonical']) assert.equal(await page.locator('#'+id).inputValue(),'');
  assert.match(await page.locator('#ability-blockers').textContent(),/自動処理 1\/1件/);
  await page.getByRole('button',{name:/テストA.*処理済み/}).waitFor();
@@ -55,6 +57,12 @@ const {chromium}=require('C:/Users/masag/.cache/codex-runtimes/codex-primary-run
  assert.equal(typeof reviews.A,'string');
  assert.equal(legacyReviews,null);
  assert.equal(result.steps[0].to,'bind');assert.match(await page.locator('#ability-block-list').textContent(),/未登録・自動処理未対応/);assert.match(await page.locator('#ability-parts').textContent(),/未知の条件なら勝つ/);assert.match(await page.locator('#ability-parts').textContent(),/条件・コスト・動作/);
+ assert.match(await page.locator('#ability-parts').textContent(),/発動条件・適用条件が未対応/);
+ assert.equal(await page.locator('#ability-parts .ability-diagnostic pre').first().textContent(),'未知の条件なら');
+ await page.locator('#ability-block-notes').fill('【起】【(R)】:そのターン中、オーダーを追加で1回プレイできる。');
+ const playDiagnostic=await page.locator('#ability-draft-diagnostic').textContent();
+ assert.match(playDiagnostic,/1回プレイ/);
+ assert.doesNotMatch(playDiagnostic,/未登録の用語候補/);
  const dress='【オーバードレス】-「トリクスタ」', original='【自】登場した時、山札から1枚補充する。', similar='【自】登場した時、山札から2枚補充する。';
  const catalog=JSON.parse(fs.readFileSync(path.join(root,'VG/VGカードリスト/cards_data.json'),'utf8'));
  const aldarts=['DZ-BT01/083','DZ-SS22/051'].map(id=>catalog.find(card=>card.cardId===id));
@@ -62,9 +70,14 @@ const {chromium}=require('C:/Users/masag/.cache/codex-runtimes/codex-primary-run
  const vargas=catalog.filter(card=>card.name==='無双の運命者 ヴァルガ・ドラグレス');
  const varga=vargas.find(card=>card.cardId==='DZ-BT01/001');
  const koufu=catalog.find(card=>card.cardId==='DZ-BT01/082');
+ const angels=catalog.filter(card=>card.name==='ペインキラー・エンジェル');
+ const alpacas=['D-BT02/048','DZ-BT13/067'].map(id=>catalog.find(card=>card.cardId===id));
+ const belclaires=['DZ-BT13/137','DZ-BT13/014'].map(id=>catalog.find(card=>card.cardId===id));
  const bodyEffect='【起】【(V)】【ターン1回】:山札から1枚手札に補充する。\n【永】【(V)】:このユニットのパワー+5000。';
  const aiEffect='【起】【(R)】【ターン1回】:山札からカードを1枚手札に補充する。';
  const badAI='【起】【(R)】:相手のリアガードを1枚処理する。';
+ const timingEffect='【自】【(R)】:登場時、1枚引く。';
+ const timingEffect2='【自】【(R)】:登場時、山札から2枚補充する。';
  const cards=[
    {cardId:'D',name:'能力テストD',effect:dress+'\n'+original},
    {cardId:'E',name:'能力テストE',effect:original},
@@ -82,8 +95,10 @@ const {chromium}=require('C:/Users/masag/.cache/codex-runtimes/codex-primary-run
    {cardId:'BODY2',name:'本文登録テスト別版',cardType:'ノーマルユニット',grade:2,power:10000,effect:bodyEffect},
    {cardId:'AI',name:'AI変換テスト',cardType:'ノーマルユニット',grade:2,power:10000,effect:aiEffect},
    {cardId:'AI_BAD',name:'AI検証エラーテスト',cardType:'ノーマルユニット',grade:2,power:10000,effect:badAI},
+   {cardId:'TIMING',name:'発動タイミング登録テスト',cardType:'ノーマルユニット',grade:2,power:10000,effect:timingEffect},
+   {cardId:'TIMING2',name:'発動タイミング共通テスト',cardType:'ノーマルユニット',grade:2,power:10000,effect:timingEffect2},
    {cardId:'V-TEST/001',name:'クラン絞り込み用',cardType:'ノーマルユニット',grade:'3',clan:'ロイヤルパラディン',nation:'なし',regulations:['V']},
-   ...aldarts,...vargas,koufu
+   ...aldarts,...vargas,koufu,...angels,...alpacas,...belclaires
  ];
  await page.locator('#ability-card-file').setInputFiles({name:'cards.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(cards))});
  const results=page.locator('#ability-card-results');
@@ -143,11 +158,19 @@ const {chromium}=require('C:/Users/masag/.cache/codex-runtimes/codex-primary-run
  await page.locator('#ability-similar summary').first().click();
  await page.getByRole('button',{name:'処理案として入力'}).click();
  assert.equal(await page.locator('#ability-block-notes').inputValue(),'登場した時に山札から1枚引く。');
- await page.evaluate(() => {
+ await page.evaluate(async () => {
+   AbilityVocabulary.save({term:'補充',meaning:'山札から指定枚数を引く',canonical:'補充'});
+   const action={name:'山札の一番上を手札へ移す',aliases:[],number:'fixed',amount:1,
+     steps:[{op:'move',source:'deck',destination:'hand',face:'any',selection:'top'}]};
+   AbilityTerms.save([...(await AbilityTerms.load()),action]);
    Object.defineProperty(globalThis,'LanguageModel',{configurable:true,value:{availability:async()=>'available',create:async()=>({
      prompt:async (prompt,options) => {
        if (options?.responseConstraint) {
          if (prompt.includes('山札からカードを1枚手札に補充する')) {
+           const context=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{')));
+           if (!context.登録済みの共通用語.some(row=>row.term==='補充' && row.meaning==='山札から指定枚数を引く') ||
+               !context.登録済みの用語処理.some(row=>row.name==='山札の一番上を手札へ移す') ||
+               context.登録済みの共通用語.some(row=>row.term==='カウンターチャージ')) throw Error('Expected relevant registered terms in AI conversion');
            return JSON.stringify({execution:'【起】【(R)】【ターン1回】:山札から1枚引く。',reason:''});
          }
          if (prompt.includes('相手のリアガードを1枚処理する') || prompt.includes('前の能力文を実行できません')) {
@@ -156,6 +179,8 @@ const {chromium}=require('C:/Users/masag/.cache/codex-runtimes/codex-primary-run
          return JSON.stringify({execution:'',reason:'未対応の処理'});
        }
        if (!prompt.includes('2枚補充する') || !prompt.includes('1枚補充する')) throw Error('Expected source and example');
+       const context=JSON.parse(prompt.split('\n').find(line=>line.startsWith('{')));
+       if (!context.登録済みの共通用語.some(row=>row.term==='補充' && row.meaning==='山札から指定枚数を引く')) throw Error('Expected registered term in AI suggestion');
        return '山札から2枚引く。';
      },
      destroy(){}
@@ -233,6 +258,59 @@ const {chromium}=require('C:/Users/masag/.cache/codex-runtimes/codex-primary-run
  await results.getByRole('button',{name:/本文登録テスト別版/}).click();
  assert.equal(await page.locator('#ability-block-notes').inputValue(),'山札から1枚引く');
  assert.match(await page.locator('#ability-block-list').textContent(),/登録済み・自動処理可/);
+ await results.getByRole('button',{name:/発動タイミング登録テスト/}).click();
+ const selectedTiming='このユニットが(R)に登場した時';
+ assert.equal(await page.locator('#ability-timing-settings').getAttribute('open'),'');
+ assert.equal(await page.locator('#ability-timing-phrase').inputValue(),'登場時');
+ await page.locator('#ability-timing-event').selectOption(selectedTiming);
+ await page.locator('#ability-timing-save').click();
+ await page.locator('#ability-timing-status').getByText(/発動タイミングを保存しました/).waitFor();
+ assert.equal(await page.locator('#ability-block-notes').inputValue(),'');
+ assert.deepEqual(await page.evaluate(text=>AbilityBlocks.snapshot().get(text),timingEffect),
+   {text:timingEffect,notes:'',execution:'',timing:{phrase:'登場時',canonical:selectedTiming}});
+ assert.match(await page.locator('#ability-blockers').textContent(),/自動処理 1\/1件/);
+ await page.locator('#ability-block-preview').click();
+ await demoRun.click();
+ await demoResult.getByText('能力を処理しました。',{exact:true}).waitFor();
+ assert.match(await page.locator('#ability-preview-changes').textContent(),/自分の手札 2枚 → 3枚/);
+ await preview.getByRole('button',{name:'登録画面に戻る'}).click();
+ await results.getByRole('button',{name:/発動タイミング共通テスト/}).click();
+ assert.equal(await page.locator('#ability-timing-event').inputValue(),selectedTiming);
+ assert.doesNotMatch(await page.locator('#ability-parts').textContent(),/発動タイミングが未対応/);
+ await page.locator('#ability-block-notes').fill('2枚引く。');
+ assert.match(await page.locator('#ability-input-plan').textContent(),/この欄の能力文を使います/);
+ await page.locator('#ability-block-save').click();
+ await demoRun.click();
+ await demoResult.getByText('能力を処理しました。',{exact:true}).waitFor();
+ assert.match(await page.locator('#ability-preview-changes').textContent(),/自分の手札 2枚 → 4枚/);
+ await preview.getByRole('button',{name:'登録画面に戻る'}).click();
+ assert.match(await page.locator('#ability-blockers').textContent(),/自動処理 1\/1件/);
+ await results.getByRole('button',{name:/DZ-BT13\/137/}).click();
+ assert.match(await page.locator('#ability-blockers').textContent(),/自動処理 1\/1件/);
+ await page.locator('#ability-timing-settings summary').click();
+ await page.locator('#ability-timing-event').selectOption('このユニットがライドされた時');
+ assert.equal(await page.locator('#ability-ride-name').inputValue(),'ベルクレア');
+ assert.equal(await page.locator('#ability-ride-name-mode').inputValue(),'contains');
+ assert.equal(await page.locator('#ability-ride-grade').inputValue(),'3');
+ assert.equal(await page.locator('#ability-ride-grade-mode').inputValue(),'exact');
+ await page.locator('#ability-timing-save').click();
+ await page.locator('#ability-timing-status').getByText(/発動タイミングを保存しました/).waitFor();
+ await page.locator('#ability-block-notes').fill(belclaires[0].effect);
+ await page.locator('#ability-block-save').click();
+ await demoRun.waitFor();
+ assert.match(await demoRun.textContent(),/悠久の大魔法師 ベルクレアにライドする/);
+ await demoRun.click();
+ await demo.getByRole('button',{name:'能力を使う',exact:true}).click();
+ await cost.getByRole('heading',{name:/山札の上から7枚/}).waitFor();
+ assert.equal(await cost.locator('.card-option').count(),7);
+ await cost.locator('.card-option').first().click();
+ await cost.getByRole('heading',{name:/1\/2枚/}).waitFor();
+ assert.equal(await cost.locator('.card-option').count(),6);
+ await cost.locator('.card-option').first().click();
+ await demoResult.getByText('能力を処理しました。',{exact:true}).waitFor();
+ assert.match(await page.locator('#ability-preview-changes').textContent(),/自分のドロップ 0枚 → 2枚/);
+ assert.match(await page.locator('#ability-preview-changes').textContent(),/山札をシャッフル/);
+ await preview.getByRole('button',{name:'登録画面に戻る'}).click();
  await results.getByRole('button',{name:/AI変換テスト/}).click();
  const aiNotes='メインフェイズにリアガードの能力で山札の一番上を手札へ移す。ターン1回。';
  await page.locator('#ability-block-notes').fill(aiNotes);
@@ -270,6 +348,18 @@ const {chromium}=require('C:/Users/masag/.cache/codex-runtimes/codex-primary-run
  await demoResult.getByText('能力を処理しました。',{exact:true}).waitFor();
  assert.match(await page.locator('#ability-preview-changes').textContent(),/シールド 5000 → 10000/);
  await preview.getByRole('button',{name:'登録画面に戻る'}).click();
+ await results.getByRole('button',{name:/D-BT02\/048/}).click();
+ await page.locator('#ability-block-notes').fill(alpacas[0].effect);
+ assert.match(await page.locator('#ability-input-plan').textContent(),/原文で自動処理できます/);
+ await page.locator('#ability-block-save').click();
+ await demo.locator('#ability-demo-turn').selectOption('opponent');
+ await demoRun.click();
+ await demoResult.getByText('能力を処理しました。',{exact:true}).waitFor();
+ assert.match(await page.locator('#ability-preview-changes').textContent(),/シールド 15000 → 20000/);
+ await preview.getByRole('button',{name:'登録画面に戻る'}).click();
+ await results.getByRole('button',{name:/DZ-BT13\/067/}).click();
+ assert.equal(await page.locator('#ability-block-notes').inputValue(),alpacas[0].effect);
+ assert.match(await page.locator('#ability-blockers').textContent(),/自動処理 1\/1件/);
  await results.getByRole('button',{name:/コウフウ/}).click();
  await page.locator('#ability-block-notes').fill('リアガードサークルかガーディアンサークルにこのカードがある時ヴァンガードがヴァルガを含むグレード3以上ならこのユニットのパワー+5000/シールド+5000。相手ターンも有効');
  assert.match(await page.locator('#ability-input-plan').textContent(),/短い説明と原文の処理が一致/);
@@ -285,6 +375,28 @@ const {chromium}=require('C:/Users/masag/.cache/codex-runtimes/codex-primary-run
  assert.match(await page.locator('#ability-preview-changes').textContent(),/シールド 5000 → 10000/);
  assert.match(await page.locator('#ability-preview-changes').textContent(),/パワー 8000 → 13000/);
  await preview.getByRole('button',{name:'登録画面に戻る'}).click();
+ await results.getByRole('button',{name:/D-BT01\/021/}).click();
+ const boostNotes='このユニットがブーストしたバトル終了時、ソウルブラスト1することと自身を退却させることで山札の上から1枚引く。';
+ await page.locator('#ability-block-notes').fill(boostNotes);
+ assert.match(await page.locator('#ability-input-plan').textContent(),/短い説明と原文の処理が一致/);
+ await page.locator('#ability-block-save').click();
+ await demoRun.click();
+ const boostConfirm=demo.getByRole('button',{name:'能力を使う',exact:true});
+ await boostConfirm.waitFor();
+ assert.equal(await demo.locator('[data-unit-side="player"][data-unit-slot="backLeft"]').evaluate(el=>el.classList.contains('rested')),true);
+ assert.equal(await demo.locator('[data-unit-side="player"][data-unit-slot="frontLeft"]').evaluate(el=>el.classList.contains('rested')),true);
+ await boostConfirm.click();
+ await cost.getByText('ドロップに置くカード 1/1',{exact:true}).waitFor();
+ await cost.locator('.card-option').click();
+ await demoResult.getByText('能力を処理しました。',{exact:true}).waitFor();
+ assert.match(await page.locator('#ability-preview-changes').textContent(),/自分のソウル 1枚 → 0枚/);
+ assert.match(await page.locator('#ability-preview-changes').textContent(),/自分のドロップ 0枚 → 2枚/);
+ assert.match(await page.locator('#ability-preview-changes').textContent(),/自分の手札 2枚 → 3枚/);
+ assert.equal(await demo.locator('[data-unit-side="player"][data-unit-slot="backLeft"]').count(),0);
+ await preview.getByRole('button',{name:'登録画面に戻る'}).click();
+ await results.getByRole('button',{name:/DZ-SS22\/248/}).click();
+ assert.equal(await page.locator('#ability-block-notes').inputValue(),boostNotes);
+ assert.match(await page.locator('#ability-blockers').textContent(),/自動処理 1\/1件/);
  await page.getByRole('button',{name:/コストのある自動能力/}).click();
  await page.locator('#ability-block-notes').fill('登場時に手札を1枚捨て、2枚引く。');
  await page.locator('#ability-block-save').click();
