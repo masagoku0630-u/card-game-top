@@ -78,6 +78,85 @@ async function testRideTarget() {
   }
 }
 
+async function testRiddenSelfCall() {
+  const effect='【自】:このユニットが「躍進の騎士 アゼンシオル」にライドされた時、このカードを(R)にコールし、【ソウルチャージ】(1)。';
+  const summary='このカードが躍進の騎士アゼンシオルにライドされたとき、このカードをソウルからリアガードサークルにコールする。';
+  const program=Compiler.compileLine(effect);
+  assert.equal(program.ok,true);
+  assert.deepEqual(program.steps.map(step=>step.op),['callRiddenSelf','sc']);
+  assert.equal(Compiler.compareSummary(summary,effect),true);
+  assert.deepEqual(Compiler.compileReplacement(summary,effect).steps,program.steps);
+  assert.equal(Compiler.compileReplacement(effect.replace('【ソウルチャージ】(1)','【ソウルチャージ】(2)'),effect).ok,false);
+  assert.equal(Compiler.compileReplacement(effect.replace('このカードを(R)にコールし、【ソウルチャージ】(1)。','1枚引く。'),effect).ok,false);
+  assert.equal(Compiler.compileLine('【起】【(R)】:このカードを(R)にコールする。').ok,false);
+  assert.equal(Compiler.compileLine('【自】:このユニットが「レザエル」を含むグレード3にライドされた時、あなたのドロップからグレード2以下を1枚選び、(R)にコールする。').ok,true);
+  const cards=new Map([
+    ['old',{...unit(effect,1),name:'風巻の斥候 ベンテスタ'}],
+    ['target',{...unit('',2),name:'躍進の騎士 アゼンシオル'}],
+    ['wrong',{...unit('',2),name:'真勇の騎士 アゼンシオル'}],
+    ['other',unit()],['deck1',unit()],['deck2',unit()]
+  ]);
+  for (const [target,cancel] of [['target',false],['target',true],['wrong',false]]) {
+    const game=Battle.start({player:{field:{vanguard:'old',frontLeft:'other'},hand:[{cardId:target,count:1}],
+      soul:[{cardId:'old',count:1}],remainingMain:[{cardId:'deck1',count:1,positions:[1]},{cardId:'deck2',count:1,positions:[2]}]},
+      opponent:{field:{vanguard:'wrong'}}},cards);
+    game.state.phase='ride';
+    assert.equal(game.ride(0,false),true);
+    const {player}=game.state;
+    assert.deepEqual(player.soul,['old','old']);
+    const rules=game.skills.available('ridden',{side:'player',slot:'vanguard'});
+    assert.equal(rules.length,target==='target'?1:0);
+    if(!rules.length)continue;
+    assert.equal(await game.skills.run(rules[0],async(_title,options)=>cancel?null:options.find(option=>option.slot==='frontLeft')),!cancel);
+    if(cancel){assert.deepEqual(player.soul,['old','old']);assert.equal(player.field.frontLeft,'other');continue;}
+    assert.equal(player.field.vanguard,'target');
+    assert.equal(player.field.frontLeft,'old');
+    assert.deepEqual(player.soul,['old','deck1']);
+    assert.deepEqual(player.drop,['other']);
+    assert.equal(game.state.ridden.soulIndex,null);
+    const motion=game.state.skillMotions.find(item=>item.from==='soul' && item.to==='frontLeft');
+    assert.equal(motion.index,1);
+    assert.equal(motion.summon,true);
+    assert.equal(game.state.skillMotions.at(-1).to,'soul');
+  }
+}
+
+async function testBoulderAxe() {
+  const effect='【自】【(R)】:このユニットがヴァンガードにアタックした時、あなたのヴァンガードが「ヴァルガ」を含むグレード3以上なら、そのバトル中、このユニットのパワー+5000し、そのバトル終了時、このユニットを退却させ、1枚引く。(この効果は強制)';
+  const program=Compiler.compileLine(effect);
+  assert.equal(program.ok,true);
+  assert.equal(program.forced,true);
+  assert.deepEqual(program.steps,[{op:'stats',power:5000,duration:'battle'},{op:'atBattleEnd',steps:[{op:'retireSelf'},{op:'draw',count:1}]}]);
+  const short=effect.replace('そのバトル中、このユニットのパワー+5000し、そのバトル終了時、このユニットを退却させ、1枚引く。','そのターン中、このユニットのパワー+5000。');
+  assert.equal(Compiler.compileReplacement(short,effect).ok,false);
+  const temporary=effect.replace('し、そのバトル終了時、このユニットを退却させ、1枚引く。','。');
+  const cards=new Map([
+    ['boulder',{...unit(effect,2),name:'ボルダーアクス・ドラゴン'}],
+    ['temporary',unit(temporary,2)],['varga',{...unit('',3),name:'無双の運命者 ヴァルガ・ドラグレス',power:13000}],
+    ['wrongV',unit('',3)],['lowV',{...unit('',2),name:'ヴァルガ'}],['target',{...unit('',3),power:13000}],['deck',unit()]
+  ]);
+  for(const [actor,vanguard,target,activates] of [['boulder','varga','vanguard',true],['boulder','varga','frontLeft',false],['boulder','wrongV','vanguard',false],['boulder','lowV','vanguard',false],['temporary','varga','vanguard',true]]) {
+    const game=Battle.start({player:{field:{vanguard,frontLeft:actor},remainingMain:[{cardId:'deck',count:10}]},
+      opponent:{field:{vanguard:'target',frontLeft:'target'},remainingMain:[{cardId:'deck',count:10}]}},cards);
+    const {state,skills}=game,player=state.player;
+    state.turnNumber=2;state.phase='battle';
+    assert.equal(game.power(player,'frontLeft'),10000);
+    await game.attack('frontLeft',false,target,[],undefined,{async skill(event,ctx){
+      const rules=skills.available(event,ctx);
+      if(event==='attack') {
+        assert.equal(rules.length,activates?1:0);
+        if(activates){assert.equal(rules[0].optional,false);assert.equal(await skills.run(rules[0],async()=>assert.fail('No choice needed')),true);assert.equal(game.power(player,'frontLeft'),15000);}
+      } else if(event==='battleEnd') {
+        assert.equal(rules.length,actor==='boulder'&&activates?1:0);
+        if(rules.length){assert.equal(game.power(player,'frontLeft'),15000);assert.equal(await skills.run(rules[0],async()=>assert.fail('No choice needed')),true);}
+      }
+    }});
+    if(actor==='boulder'&&activates){assert.equal(player.field.frontLeft,undefined);assert.deepEqual(player.drop,['boulder']);assert.deepEqual(player.hand,['deck']);}
+    else {assert.equal(player.field.frontLeft,actor);assert.equal(game.power(player,'frontLeft'),10000);assert.deepEqual(player.hand,[]);}
+    assert.equal((player.skillModifiers?.frontLeft||[]).some(modifier=>modifier.duration==='battle'),false);
+  }
+}
+
 async function testRegisteredTiming() {
   const original='【自】【(R)】【ターン1回】:登場時、相手のヴァンガードがグレード3以上なら、1枚引く。';
   const second='【自】【(R)】:登場時、2枚引く。';
@@ -452,6 +531,8 @@ async function test() {
   await testBoostEnd();
   await testRegisteredTiming();
   await testRideTarget();
+  await testRiddenSelfCall();
+  await testBoulderAxe();
   testDiagnostics();
   console.log('PASS: ability timing, Aldart draw, and Varga attack cost, front-row retire, and same-battle stand');
 }

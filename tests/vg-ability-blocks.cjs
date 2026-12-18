@@ -12,6 +12,18 @@ const options = '【自】登場した時、以下を1つ行う。\n・【ソウ
 const execution = '【起】【(V)】:山札から1枚引く。';
 
 async function test() {
+  const annotated='【起】【(R)】【ターン1回】:1枚引く。山札から1枚補充する。';
+  const clarification={fragment:'山札から1枚補充する。',explanation:'山札から1枚引く'};
+  const [record]=Blocks.validate([{text:annotated,notes:'',execution:'',clarifications:[clarification]}]);
+  const program=Compiler.compile(annotated,new Map([[annotated,record]]))[0];
+  assert.equal(program.ok,true);
+  assert.equal(program.once,true);
+  assert.deepEqual(program.steps.map(step=>[step.op,step.count]),[['draw',1],['draw',1]]);
+  const other=annotated+'未知の処理を行う。';
+  const partial=Compiler.compileClarifications(other,'',null,[clarification]);
+  assert.equal(partial.ok,false);
+  assert.equal(Compiler.diagnose(partial).fragment,'未知の処理を行う。');
+  assert.equal(Compiler.compileClarifications(annotated+clarification.fragment,'',null,[clarification]),null);
   assert.deepEqual(Blocks.split(dress + '\r\n' + draw + continuous + '\n' + options), [dress, draw, continuous, options]);
   assert.deepEqual(Blocks.split('【自】一つ目。\n【永】二つ目。'), ['【自】一つ目。', '【永】二つ目。']);
   const storage = new Map();
